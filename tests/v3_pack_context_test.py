@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unicodedata
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'template/.claude/scripts'
@@ -49,6 +50,27 @@ def _markdown_record(i, n, metadata=False):
 
 
 class TestPackContextFairShare(unittest.TestCase):
+    def test_reserving_space_does_not_reencode_complete_long_notes(self):
+        # Five long sources share one small budget. Reserve the first excerpt and the
+        # balanced floors from the sizes already measured, not by dumping every note again.
+        records = [_make_record(i, 30000) for i in range(5)]
+        for share in ("top", "balanced"):
+            with self.subTest(share=share):
+                full_dumps = 0
+                encode = runtime._json
+
+                def counting_encode(value):
+                    nonlocal full_dumps
+                    if len(value.get("text", "")) >= 30000:
+                        full_dumps += 1
+                    return encode(value)
+
+                with patch.object(runtime, "_json", counting_encode):
+                    result = pack_context(records, limit=5, budget_chars=8000, share=share)
+                self.assertEqual(len(result["records"]), 5)
+                self.assertLessEqual(result["used_chars"], 8000)
+                self.assertLessEqual(full_dumps, len(records))
+
     def test_one_long_note_does_not_starve_four_short_notes(self):
         """Issue 79: A single long leading note must not starve 4 short relevant notes."""
         records = [_make_record(0, 9000)] + [_make_record(i, 400) for i in range(1, 5)]

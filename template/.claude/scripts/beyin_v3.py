@@ -3979,9 +3979,8 @@ def _clip_to(record, citation, room, query=None, project=None):
     return best
 
 
-def _clipped_size(record, citation, chars):
+def _clipped_size(record, citation, chars, full):
     """Serialized size of record+citation with the first `chars` characters, or whole if shorter."""
-    full = len(_json(record)) + len(_json(citation))
     if len(record["text"]) <= chars:
         return full
     return min(full, len(_json(dict(record, text=record["text"][:chars] + CONTEXT_MARKER, text_truncated=True)))
@@ -4218,7 +4217,7 @@ def pack_context(records, limit=5, budget_chars=8000, stale_count=0, query=None,
                 break
             citation = {"id": record["id"], "source": record["source"]}
             full = len(_json(record)) + len(_json(citation))
-            floor = _clipped_size(record, citation, MIN_CONTEXT_TEXT)
+            floor = _clipped_size(record, citation, MIN_CONTEXT_TEXT, full)
             if reserved + floor > budget_chars:
                 continue
             score = scores[idx] if scores is not None else None
@@ -4261,7 +4260,7 @@ def pack_context(records, limit=5, budget_chars=8000, stale_count=0, query=None,
         # An even share is only worth it while every clipped source still keeps a real excerpt.
         # Below that, a narrow budget or a wide --limit cuts every source to a stub and the best
         # one loses the window top mode keeps for it, so balanced behaves as top instead.
-        if any(item[3] < item[2] and item[3] < _clipped_size(item[0], item[1], BALANCED_MIN_TEXT)
+        if any(item[3] < item[2] and item[3] < _clipped_size(item[0], item[1], BALANCED_MIN_TEXT, item[2])
                for item in admitted):
             return pack_context(records, limit, budget_chars, stale_count,
                                 query=query, project=project, share="top")
@@ -4272,7 +4271,7 @@ def pack_context(records, limit=5, budget_chars=8000, stale_count=0, query=None,
                 break
             citation = {"id": record["id"], "source": record["source"]}
             full = len(_json(record)) + len(_json(citation))
-            floor = _clipped_size(record, citation, MIN_CONTEXT_TEXT)
+            floor = _clipped_size(record, citation, MIN_CONTEXT_TEXT, full)
             claim = full if len(record["text"]) <= SHORT_CONTEXT_TEXT else floor
             if reserved + claim > budget_chars - protected:
                 claim = floor
@@ -4282,7 +4281,7 @@ def pack_context(records, limit=5, budget_chars=8000, stale_count=0, query=None,
             admitted.append([record, citation, full, claim, score])
             reserved += claim
             if len(admitted) == 1:
-                keep = max(_clipped_size(record, citation, TOP_CONTEXT_TEXT), int(budget_chars * TOP_CONTEXT_SHARE))
+                keep = max(_clipped_size(record, citation, TOP_CONTEXT_TEXT, full), int(budget_chars * TOP_CONTEXT_SHARE))
                 protected = max(0, min(full, keep, budget_chars) - claim)
         spare = budget_chars - reserved
         for item in admitted:
